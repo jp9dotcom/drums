@@ -1,0 +1,147 @@
+# AirTouch configuration. Unknown or missing keys are an error, so typos are caught at startup.
+# "Normalised" means a fraction of the image (or screen) width/height, from 0 to 1.
+
+camera:
+  index: 0                  # Camera number; run `python main.py --check-camera` to list cameras
+  backend: dshow            # Windows capture API: dshow or msmf
+  width: 1280               # Requested frame width in pixels
+  height: 720               # Requested frame height in pixels
+  fps: 30                   # Requested frame rate
+  fourcc: MJPG              # Pixel format; MJPG avoids USB bandwidth limits at 720p. "" = driver default
+  mirror: true              # Flip horizontally so moving your hand right moves the cursor right
+  max_read_failures: 30     # Consecutive failed reads before the camera is reopened
+  reopen_delay_s: 1.0       # Wait between attempts to reopen a lost camera
+
+tracking:
+  model_path: models/hand_landmarker.task   # MediaPipe model, relative to this folder
+  min_detection_confidence: 0.6  # Palm detector threshold; raise it if faces/objects are seen as hands
+  min_presence_confidence: 0.6   # Below this the landmarks are dropped and the palm detector re-runs
+  min_tracking_confidence: 0.6   # Box overlap needed to keep tracking between frames
+  hand_lost_reset_s: 0.3    # After a gap this long, smoothing restarts instead of gliding from the old position
+
+filter:                     # One Euro filter, applied to the normalised screen position
+  min_cutoff: 0.3           # Hz. Smoothing when still: LOWER = steadier cursor, more lag on slow moves
+  beta: 4.0                 # Speed response: HIGHER = less lag on fast moves, more jitter while moving
+  d_cutoff: 1.0             # Hz. Smoothing of the speed estimate itself; rarely needs changing
+
+mapping:
+  mode: absolute            # Mode at startup: absolute (region = screen) or relative (like a trackpad)
+  # left, top, right, bottom of the hand region used before you calibrate (also the hint shown while
+  # calibrating). Kept high: at the fingertip's lowest point the whole hand must still be in view.
+  default_box: [0.25, 0.15, 0.75, 0.60]
+  calibration_file: data/calibration.json  # Where your calibrated corners are saved
+  recenter_distance: 0.15   # After a click the cursor continues from the click point; that offset fades as
+                            # the cursor moves this far (fraction of the screen). Higher = fades more slowly
+  history_s: 0.6            # Cursor positions remembered for the click freeze; keep >= gestures.onset_window_s
+  relative_min_gain: 0.8    # Relative mode: screen widths moved per image width, for slow movement
+  relative_max_gain: 4.0    # Relative mode: the same for fast movement
+  relative_slow_speed: 0.1  # Image widths per second at or below which the minimum gain applies
+  relative_fast_speed: 1.2  # Image widths per second at or above which the maximum gain applies
+
+gestures:                   # Distances are in "hand sizes" (about wrist to middle knuckle)
+  pinch_close: 0.27         # Thumb-to-fingertip distance below which a pinch closes. Raise if pinches are missed
+  pinch_open: 0.42          # Distance above which it opens again. The gap prevents flickering between the two
+  confirm_frames: 2         # Frames in a row needed to accept a close or open (debounce)
+  freeze_speed: 1.2         # Closing speed (hand sizes/s) that freezes the cursor. Lower = freezes earlier
+  freeze_below: 1.0         # Only freeze when the fingertip is nearer to the thumb than this
+  freeze_window_s: 0.1      # Time span over which closing speed is measured
+  freeze_timeout_s: 0.5     # Unfreeze if no pinch follows within this time
+  onset_window_s: 0.6       # How far back to search for the moment the pinch began
+  onset_margin: 0.06        # Distance change treated as noise when searching for that moment
+  settle_s: 0.2             # Keep the cursor frozen this long after a pinch opens
+  drag_threshold: 0.2       # Knuckle movement (hand sizes) that turns a held pinch into a drag
+  double_click_s: 0.5       # A second click within this time...
+  double_click_radius: 0.03 # ...and this close (fraction of the screen) lands exactly on the first
+  hand_lost_s: 0.25         # With no hand for this long, a drag is released and other gestures are cancelled
+  palm_width_scale: 1.45    # Palm width times this = wrist-to-knuckle length; used if the hand is foreshortened
+  finger_extended_above: 1.12  # Wrist-tip / wrist-middle-joint distance above which a finger is straight
+  finger_curled_below: 0.8  # The same ratio below which a finger is folded into the palm
+  scroll_confirm_s: 0.12    # Two fingers must be up (or down) this long to start (or stop) scrolling
+  scroll_notch_distance: 0.02  # Vertical movement (fraction of image height) per mouse-wheel notch
+  scroll_step_notches: 0.5  # Smallest scroll sent at once; smaller movement is ignored
+  scroll_natural: false     # false: hand up = scroll up. true: content follows the hand
+  palm_hold_s: 1.0          # Hold an open palm still this long to pause or resume
+  palm_min_thumb: 0.6       # Open palm: the thumb must be at least this far from the index fingertip
+  palm_min_spread: 0.6      # Open palm: index tip to little fingertip must be at least this far
+  palm_max_move: 0.3        # Open palm: movement (hand sizes) that restarts the timer
+
+calibration:
+  start_delay_s: 1.5        # Time to get your hand up before the first corner is recorded
+  dwell_s: 1.0              # Hold the fingertip still this long to record a corner
+  dwell_radius: 0.02        # Normalised movement still counted as "still"
+  min_corner_distance: 0.10 # Each corner must be at least this far from the previous ones
+  min_area: 0.03            # Reject regions smaller than this fraction of the image (too sensitive)
+
+hotkeys:                    # Global: they work whichever window has focus
+  kill: ctrl+alt+q          # Stop all mouse injection immediately and exit
+  pause: ctrl+alt+p         # Toggle PAUSED / ACTIVE
+  calibrate: ctrl+alt+c     # Start (or restart) calibration
+  mode: ctrl+alt+m          # Switch between absolute and relative mode
+
+drums:                      # Air drum kit: `python main.py --drums`. Positions are fractions of the image
+  volume: 0.8               # Overall loudness
+  sound_kit: arena_rock     # arena_rock, modern_rock or synth; keys 1-3 switch while playing
+  samples_folder: sounds/GMRockKit  # Recordings from `python main.py --download-sounds`
+  min_speed: 0.7            # Slowest downward movement (image heights/s) that counts as a strike
+  full_speed: 6.0           # Downward speed that gives full loudness
+  min_strength: 0.35        # Loudness of the softest strike, 0-1
+  lookahead_s: 0.03         # Play this much before the finger reaches the surface, to hide delay. 0 = off
+  rearm_speed: 0.2          # Upward speed that readies the finger for its next strike
+  max_jump: 0.35            # Largest movement between frames still taken to be the same hand
+  hand_lost_s: 0.15         # Remember a hand this long when fast movement blurs it
+  glow_s: 0.25              # How long a pad stays lit after a hit
+  pads:                     # left/right = edges, surface = height you strike through (0 = top)
+    - {sound: crash,     left: 0.02, right: 0.17, surface: 0.38}
+    - {sound: hihat,     left: 0.18, right: 0.33, surface: 0.50}
+    - {sound: snare,     left: 0.34, right: 0.49, surface: 0.60}
+    - {sound: kick,      left: 0.51, right: 0.66, surface: 0.60}
+    - {sound: tom,       left: 0.67, right: 0.82, surface: 0.50}
+    - {sound: floor_tom, left: 0.83, right: 0.98, surface: 0.38}
+
+body_drums:                 # Full-body drum kit: `python main.py --body-drums`
+  # Distances are in shoulder widths, speeds in shoulder widths per second. Volume is drums.volume
+  model_path: models/pose_landmarker_full.task  # MediaPipe body model, relative to this folder
+  window_width: 1280        # Window width in pixels; large, as you sit far away
+  left_handed: false        # true = mirror the kit and play the kick with the left foot
+  min_visibility: 0.5       # Ignore body parts the model is less sure about than this (0-1)
+  fit_hold_s: 2.0           # Sit still this long to place the kit
+  fit_tolerance: 0.12       # Movement still counted as "still"
+  max_shoulder_width: 0.25  # Ask the player to move back if the shoulders look wider than this (image heights)
+  refit_hold_s: 1.5         # Hold both hands above your head this long to place the kit again
+  stick_length: 0.4         # Virtual stick beyond the hand, as a fraction of elbow-to-hand
+  stop_ratio: 0.6           # A hit is when speed falls below this fraction of the stroke's peak.
+                            # Higher = earlier sound, but more double or misplaced hits
+  hand_min_speed: 2.5       # Slowest stroke that counts as a hit. Raise if drums play by accident
+  hand_full_speed: 12.0     # Stroke speed that gives full loudness
+  hand_min_travel: 0.2      # Shortest downward stroke that counts
+  foot_min_speed: 0.8       # Slowest toe press that counts. Lower if kicks are missed
+  foot_full_speed: 3.0      # Toe speed that gives full loudness
+  foot_min_travel: 0.08     # Shortest toe press that counts. Raise if the kick plays by itself
+  min_strength: 0.4         # Loudness of the softest hit, 0-1
+  min_gap_s: 0.09           # Shortest time between two hits of the same hand or foot
+  lost_s: 0.15              # Bridge tracking gaps up to this long
+  hit_radius: 1.5           # How far from a drum a hit may land, as a multiple of its size
+  kick_foot_sound: kick     # Sound of the right foot (left if left_handed)
+  other_foot_sound: hihat   # Sound of the other foot; "" = silent
+  kit:                      # x: - is left on screen, + is right. y: 0 = shoulder height, + is down
+    - {sound: crash,     x: -0.95, y: -0.15, size: 0.50}
+    - {sound: hihat,     x: -1.30, y: 0.75,  size: 0.42}
+    - {sound: snare,     x: -0.45, y: 1.25,  size: 0.42}
+    - {sound: tom,       x: -0.35, y: 0.50,  size: 0.36}
+    - {sound: tom2,      x: 0.45,  y: 0.50,  size: 0.38}
+    - {sound: floor_tom, x: 1.05,  y: 1.25,  size: 0.48}
+    - {sound: ride,      x: 1.45,  y: 0.50,  size: 0.48}
+    - {sound: crash2,    x: 0.95,  y: -0.20, size: 0.50}
+
+ui:
+  debug_view: true          # Show the debug window (also: --no-debug)
+  width: 800                # Debug window width in pixels
+  topmost: true             # Keep the debug window above other windows
+  action_display_s: 0.7     # How long the last click/drag is shown in the debug window
+
+perf:
+  window: 150               # Number of recent frames used for timing statistics
+  log_interval_s: 5.0       # How often per-stage timings are logged
+  log_file: data/airtouch.log  # Log of the last few runs (text only, no images); "" = no file
+  target_latency_ms: 80.0   # Latency above this is shown in red
+  target_fps: 25.0          # Tracking rate below this is shown in red
